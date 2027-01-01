@@ -14,6 +14,42 @@
  		{
  			case 1:         // left button to select worker
  				if (selected_worker_id == worker_id_array[i])
+--- a/src/OHELP.cpp
++++ b/src/OHELP.cpp
+@@ -35,6 +35,9 @@
+ #include <OVBROWSE.h>
+ #include <OFILETXT.h>
+ #include <OHELP.h>
++#ifdef __ANDROID__
++#include <sk_game.h>
++#endif
+ #include "gettext.h"
+ 
+ 
+@@ -367,6 +370,10 @@
+ 	if( config.help_mode == NO_HELP )
+ 		return;
+ 
++#ifdef __ANDROID__
++	sk_touch_help_shown();		// lifting the finger only closes the description
++#endif
++
+ 	mouse.hide();
+ 
+ 	//------ calculate the position of the help box ------//
+@@ -472,6 +479,12 @@
+ 	if( config.help_mode == NO_HELP )
+ 		return 0;
+ 
++#ifdef __ANDROID__
++	// A finger does not hover: after a tap the cursor stays where it was, and the "mouse is still" test below would show a
++	// description, and pause the game, until the next touch. Show it only while a finger is held on the spot.
++	return sk_touch_help_wanted();
++#endif
++
+ 	if( last_mouse_x==mouse.cur_x && last_mouse_y==mouse.cur_y &&
+ 		 !mouse.left_press && !mouse.right_press && !mouse.any_click(2) )
+ 	{
 --- a/src/OPOWER.cpp
 +++ b/src/OPOWER.cpp
 @@ -42,6 +42,8 @@

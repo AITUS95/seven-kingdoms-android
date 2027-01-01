@@ -33,6 +33,7 @@ where you touch.
 |---|---|
 | Tap | Select. With your units selected, a tap gives the order the game would give for a right click there: move, attack, station in a building, settle in a town, board a ship. Tapping one of your own units still selects it |
 | Long-press, then lift (a ring grows, then holds) | The opposite of a tap: select the building a tap would have sent your units into, or give an order where a tap would select |
+| Long-press in the side panel or on a button | Shows the game's description of that portrait or button while you hold; the game continues when you lift. To right-click there (e.g. automatic tax), use a two-finger tap |
 | Long-press, then drag | Box-select units |
 | One-finger drag on the map | Move around the map (it follows your finger; flick to glide) |
 | Pinch / spread on the map | Zoom between 1× and 2× |
@@ -44,7 +45,7 @@ where you touch.
 | Button | When | Effect |
 |---|---|---|
 | DESELECT | Your units are selected | Selects nothing, so the next tap selects instead of giving an order |
-| SEND OUT | A soldier, worker or overseer is highlighted in one of your buildings | That person leaves the building. Tap a portrait to highlight it; long-pressing a portrait does the same as the button |
+| SEND OUT | A soldier, worker or overseer is highlighted in one of your buildings | That person leaves the building. Tap a portrait to highlight it, then tap the button |
 | BUILD / SETTLE / CAST and CANCEL | You chose a building, Settle or a Greater Being's power | The game's preview (footprint, and links to towns and buildings) stays on the map. Tap to move it, drag it to adjust it tile by tile, drag elsewhere to move around the map, then confirm. The button is greyed out where the game would not allow it |
 
 A tap that just misses one of your units still selects it.

@@ -54,6 +54,11 @@ int sk_game_place_joins_town(int xLoc, int yLoc);   // pending "settle" and an o
 // instead of under the mouse cursor. Returns 0 when nothing is being placed.
 int sk_touch_preview_tile(int *xLoc, int *yLoc);
 
+// Help descriptions (Help::should_disp / disp_help), defined in sk_touch.cpp: is a finger being held on a control
+// outside the map, and "a description is on screen for it".
+int  sk_touch_help_wanted(void);
+void sk_touch_help_shown(void);
+
 // Tap tolerance: move a tap that hit nothing onto an own, unselected unit within `radius` game px. 1 = moved.
 int sk_game_snap_to_unit(int *lx, int *ly, int radius);
 

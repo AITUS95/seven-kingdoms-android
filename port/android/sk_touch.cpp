@@ -12,6 +12,8 @@
  *   tap                   smart tap: RIGHT click when the game would treat a right click there as an order for the
  *                         selected own units (sk_game_tap_is_command, patch 0011), else LEFT click (select)
  *   hold >= 400 ms        growing ring, then armed; lift without moving = the OPPOSITE click of what a tap would do
+ *   hold off the map       the game's description of that control (portrait, button, ...) while the finger stays down, and
+ *                         nothing on lift; a right click on lift where the game has no description
  *   hold, then move       box-select (game's own left-button drag frame) from the press point; lift ends it
  *   one-finger drag       on the main map: pan the camera (sk_camera.cpp), fling on release; elsewhere: left-button drag
  *   two-finger tap        right click at the midpoint
@@ -125,6 +127,9 @@ static int    g_place_w = 1, g_place_h = 1;       // footprint, tiles
 static bool   g_place_grab = false; // the finger went down on the preview
 static int    g_place_x0 = 0, g_place_y0 = 0;     // preview tile when the drag started
 static int    g_place_lx0 = 0, g_place_ly0 = 0;   // finger when the drag started, game px
+
+static bool   g_help_primed = false; // Help has dropped what it noted for the previous cursor position
+static bool   g_help_shown = false;  // a description was shown during this hold
 
 static int    g_action_hit = 0;     // action button under the finger (Action), 0 none
 
@@ -808,7 +813,17 @@ void sk_touch_update(void)
 
 	// Ring complete: armed. The click happens on lift (opposite of a tap) or the gesture becomes a box-select.
 	if (g_mode == M_PENDING && (Sint32)(now - g_t0) >= (Sint32)LONG_PRESS_MS)
+	{
 		g_mode = M_LONG;
+		g_help_primed = g_help_shown = false;
+		Geometry g;
+		if (!g_pan_start_map && get_geometry(&g))
+		{
+			int lx, ly;
+			to_logical(g, g_f[0].x0, g_f[0].y0, &lx, &ly);
+			move_cursor(lx, ly);   // the game describes what is under its cursor
+		}
+	}
 
 	// Group button held: assign the current selection to the group (once; the lift then does nothing).
 	if (g_mode == M_BUTTON && !g_btn_done && g_btn_finger_hit >= 0 && g_btn_finger_hit < ITEM_COUNT &&
@@ -817,6 +832,23 @@ void sk_touch_update(void)
 		g_btn_done = true;
 		hold_item(g_btn_finger_hit);
 	}
+}
+
+int sk_touch_help_wanted(void)
+{
+	if (g_mode != M_LONG || g_pan_start_map)
+		return 0;
+	if (!g_help_primed)
+	{
+		g_help_primed = true;   // first call of this hold: let Help::disp clear a code set before the cursor moved
+		return 0;
+	}
+	return 1;
+}
+
+void sk_touch_help_shown(void)
+{
+	g_help_shown = true;
 }
 
 int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *renderer)
@@ -1189,6 +1221,8 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		int lx, ly;
 		if (g_place_on && g_pan_start_map)
 			place_tap(g, f->x0, f->y0);   // a right click here would silently cancel the command
+		else if (!g_pan_start_map && g_help_shown)
+			;   // the hold was for the description
 		else
 		{
 			to_game(g, f->x0, f->y0, &lx, &ly);
