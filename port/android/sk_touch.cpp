@@ -17,7 +17,7 @@
  *                         closes the description. A right click on lift where the game has none
  *   hold, then move       box-select (game's own left-button drag frame) from the press point; lift ends it
  *   one-finger drag       on the main map: pan the camera (sk_camera.cpp), fling on release; elsewhere: left-button drag
- *   hold + second tap     right click under the held finger (>= 150 ms), repeatable while it stays down
+ *   hold + second tap     one finger rests (>= 150 ms), a tap with a second is a right click under the second; repeatable
  *   two-finger tap        both at once: right click at the midpoint
  *   two fingers on map    pinch zoom about the midpoint + pan (camera); elsewhere: scroll in whole cells
  *   Back                  Esc (closes the cheats panel first when it is open)
@@ -109,8 +109,7 @@ static Finger g_f[2];
 static int    g_game_fingers = 0;   // tracked fingers currently down
 static Uint32 g_t0 = 0;             // gesture start time
 static bool   g_two_moved = false;
-static bool   g_chord = false;      // the second finger came while the first was being held: its tap right-clicks at the first
-static float  g_chord_x = 0, g_chord_y = 0;         // where that click goes, output px
+static bool   g_chord = false;      // the second finger came while the first was being held: its tap is a right click
 static float  g_two_last_mx = 0, g_two_last_my = 0; // last midpoint used for scrolling
 static float  g_scroll_acc_x = 0, g_scroll_acc_y = 0;
 static bool   g_two_cam = false;    // the two-finger gesture drives the camera (started on the map)
@@ -985,10 +984,10 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	if (e->type == SDL_FINGERDOWN)
 	{
 		sk_camera_stop_fling();   // a new touch stops a fling
-		// Second finger while the first is being held. It may land anywhere, also on the toolbar or in the margin.
+		// Second finger while the first is being held.
 		bool chord = g_game_fingers == 1 && (g_mode == M_LONG || g_mode == M_HOLD ||
 			(g_mode == M_PENDING && (Sint32)(now - g_t0) >= (Sint32)CHORD_MIN_MS));
-		int hit = chord ? -1 : toolbar_hit(g, px, py);
+		int hit = toolbar_hit(g, px, py);
 		if (hit != -1)
 		{
 			// Toolbar / handle / dead margin. Only starts a toolbar press when nothing else is going on.
@@ -1014,8 +1013,11 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			}
 		}
 		int lx, ly;
-		if (!to_logical(g, px, py, &lx, &ly) && !chord)
+		if (!to_logical(g, px, py, &lx, &ly))
 			return 1;   // letterbox margin: never a game click
+
+		if (chord && action_hit(g, px, py) != A_NONE)
+			return 1;   // not a right click on the map under the button
 
 		if (g_mode == M_IDLE)
 		{
@@ -1034,14 +1036,6 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			g_chord = chord;
 			if (chord)
 			{
-				// Aim at the press point, so small drift does not matter, unless the finger has clearly moved on.
-				float dx = g_f[0].x - g_f[0].x0, dy = g_f[0].y - g_f[0].y0;
-				if (g_mode != M_HOLD || dx * dx + dy * dy >= slop * slop)
-				{
-					bool moved = dx * dx + dy * dy >= slop * slop;
-					g_chord_x = moved ? g_f[0].x : g_f[0].x0;
-					g_chord_y = moved ? g_f[0].y : g_f[0].y0;
-				}
 				g_f[0].x0 = g_f[0].x;   // movement from here on is a pinch/pan
 				g_f[0].y0 = g_f[0].y;
 			}
@@ -1279,7 +1273,7 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	case M_TWO:
 		if (g_chord && !g_two_moved && (Sint32)(now - g_t0) < (Sint32)CHORD_TAP_MAX_MS)
 		{
-			click_at(g, g_chord_x, g_chord_y, true);
+			click_at(g, g_f[1].x0, g_f[1].y0, true);
 			if (f == &g_f[1])
 			{
 				g_two_cam = false;
