@@ -24,9 +24,17 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
       - name: Download the game sources and music
         run: scripts/fetch-deps.sh
+      # Fixed debug key (not a secret, test builds only): without it every run signs with a new key and a new test APK
+      # cannot update an installed one.
+      - name: Use the shared test key
+        run: install -D -m 600 .github/test-debug.keystore "$HOME/.android/debug.keystore"
       # Own application ID (.hd): installs next to the released app and leaves its saved games alone.
       - name: Build
         run: scripts/build.sh debug --side-by-side
+      - name: Check the signer
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | tee certs.txt
+          grep -q 8a0fe64f938803a00ef88eb92a2f7d2819b12ec148c9b419213daddd69d3f1e6 certs.txt
       - uses: actions/upload-artifact@v4
         with:
           name: seven-kingdoms-touch-fix-apk
