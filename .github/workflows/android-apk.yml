@@ -31,6 +31,8 @@ jobs:
       # Own application ID (.hd): installs next to the released app and leaves its saved games alone.
       - name: Build
         run: scripts/build.sh debug --side-by-side
+        env:
+          ANDROID_USER_HOME: /home/runner/.android   # where Gradle looks for debug.keystore
       - name: Check the signer
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | tee certs.txt
