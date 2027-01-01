@@ -37,7 +37,19 @@
  	mouse.hide();
  
  	//------ calculate the position of the help box ------//
-@@ -472,6 +479,12 @@
+@@ -457,6 +464,11 @@
+ 		vga.flip();
+ 		music.yield();
+ 
++#ifdef __ANDROID__
++		if( !sk_touch_help_wanted() )		// just closed by a touch: leave its click in the queue for the button under it
++			break;
++#endif
++
+ 		mouse.get_event();
+ 	}
+ 
+@@ -472,6 +484,12 @@
  	if( config.help_mode == NO_HELP )
  		return 0;
  

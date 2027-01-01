@@ -13,7 +13,8 @@
  *                         selected own units (sk_game_tap_is_command, patch 0011), else LEFT click (select)
  *   hold >= 400 ms        growing ring, then armed; lift without moving = the OPPOSITE click of what a tap would do
  *   hold off the map       the game's description of that control (portrait, button, ...), which stays after the lift
- *                         until the next touch (that touch only closes it); a right click on lift where the game has none
+ *                         until the next touch; that touch works as usual, except that a tap on the map only
+ *                         closes the description. A right click on lift where the game has none
  *   hold, then move       box-select (game's own left-button drag frame) from the press point; lift ends it
  *   one-finger drag       on the main map: pan the camera (sk_camera.cpp), fling on release; elsewhere: left-button drag
  *   two-finger tap        right click at the midpoint
@@ -131,6 +132,8 @@ static int    g_place_lx0 = 0, g_place_ly0 = 0;   // finger when the drag starte
 static bool   g_help_primed = false; // Help has dropped what it noted for the previous cursor position
 static bool   g_help_shown = false;  // a description was shown during this hold
 static bool   g_help_open = false;   // the finger was lifted, the description stays until the next touch
+
+static bool   g_closing_touch = false; // this touch closed a description
 
 static int    g_action_hit = 0;     // action button under the finger (Action), 0 none
 
@@ -908,14 +911,13 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	Uint32 now = SDL_GetTicks();
 	float slop = TOUCH_SLOP_LOGICAL * g.scale;
 
-	//---------------------------------------------------------------- open description: this touch only closes it
-	if (g_help_open && e->type == SDL_FINGERDOWN)
+	//---------------------------------------------------------------- open description: a touch closes it and goes on
+	// to whatever it hits (SEND OUT, portraits, buttons, a map drag). Only a plain tap on the map does nothing more, so
+	// that tapping the map to close the description cannot send the selected units away.
+	if (e->type == SDL_FINGERDOWN && g_mode == M_IDLE)
 	{
+		g_closing_touch = g_help_open;
 		g_help_open = false;
-		g_f[0] = Finger{ id, px, py, px, py };
-		g_game_fingers = 1;
-		g_mode = M_WAIT_UP;
-		return 1;
 	}
 
 	//---------------------------------------------------------------- cheats panel (never reaches the game)
@@ -1189,7 +1191,9 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	case M_PENDING:   // tap: smart tap = right click if the game would order the selection there, else left click
 	{
 		int lx, ly;
-		if (g_place_on && g_pan_start_map)
+		if (g_closing_touch && g_pan_start_map)
+			;   // the tap was to close the description
+		else if (g_place_on && g_pan_start_map)
 			place_tap(g, f->x0, f->y0);
 		else
 		{
