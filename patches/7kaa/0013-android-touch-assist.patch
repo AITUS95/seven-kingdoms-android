@@ -31,7 +31,7 @@
  		return;
  
 +#ifdef __ANDROID__
-+	sk_touch_help_shown();		// lifting the finger only closes the description
++	sk_touch_help_shown();		// stays until the next touch; lifting the finger does nothing
 +#endif
 +
  	mouse.hide();
@@ -43,7 +43,7 @@
  
 +#ifdef __ANDROID__
 +	// A finger does not hover: after a tap the cursor stays where it was, and the "mouse is still" test below would show a
-+	// description, and pause the game, until the next touch. Show it only while a finger is held on the spot.
++	// description, and pause the game, until the next touch. Show it only after a long press on the spot.
 +	return sk_touch_help_wanted();
 +#endif
 +

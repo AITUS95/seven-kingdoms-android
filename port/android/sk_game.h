@@ -54,8 +54,8 @@ int sk_game_place_joins_town(int xLoc, int yLoc);   // pending "settle" and an o
 // instead of under the mouse cursor. Returns 0 when nothing is being placed.
 int sk_touch_preview_tile(int *xLoc, int *yLoc);
 
-// Help descriptions (Help::should_disp / disp_help), defined in sk_touch.cpp: is a finger being held on a control
-// outside the map, and "a description is on screen for it".
+// Help descriptions (Help::should_disp / disp_help), defined in sk_touch.cpp: was a control outside the map
+// long-pressed (1 until the touch that closes the description), and "a description is on screen for it".
 int  sk_touch_help_wanted(void);
 void sk_touch_help_shown(void);
 

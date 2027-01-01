@@ -33,7 +33,7 @@ where you touch.
 |---|---|
 | Tap | Select. With your units selected, a tap gives the order the game would give for a right click there: move, attack, station in a building, settle in a town, board a ship. Tapping one of your own units still selects it |
 | Long-press, then lift (a ring grows, then holds) | The opposite of a tap: select the building a tap would have sent your units into, or give an order where a tap would select |
-| Long-press in the side panel or on a button | Shows the game's description of that portrait or button while you hold; the game continues when you lift. To right-click there (e.g. automatic tax), use a two-finger tap |
+| Long-press in the side panel or on a button | Shows the game's description of that portrait or button. It stays, with the game paused, until you touch the screen again; that touch only closes it. To right-click there (e.g. automatic tax), use a two-finger tap |
 | Long-press, then drag | Box-select units |
 | One-finger drag on the map | Move around the map (it follows your finger; flick to glide) |
 | Pinch / spread on the map | Zoom between 1× and 2× |

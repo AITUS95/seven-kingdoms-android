@@ -12,8 +12,8 @@
  *   tap                   smart tap: RIGHT click when the game would treat a right click there as an order for the
  *                         selected own units (sk_game_tap_is_command, patch 0011), else LEFT click (select)
  *   hold >= 400 ms        growing ring, then armed; lift without moving = the OPPOSITE click of what a tap would do
- *   hold off the map       the game's description of that control (portrait, button, ...) while the finger stays down, and
- *                         nothing on lift; a right click on lift where the game has no description
+ *   hold off the map       the game's description of that control (portrait, button, ...), which stays after the lift
+ *                         until the next touch (that touch only closes it); a right click on lift where the game has none
  *   hold, then move       box-select (game's own left-button drag frame) from the press point; lift ends it
  *   one-finger drag       on the main map: pan the camera (sk_camera.cpp), fling on release; elsewhere: left-button drag
  *   two-finger tap        right click at the midpoint
@@ -130,6 +130,7 @@ static int    g_place_lx0 = 0, g_place_ly0 = 0;   // finger when the drag starte
 
 static bool   g_help_primed = false; // Help has dropped what it noted for the previous cursor position
 static bool   g_help_shown = false;  // a description was shown during this hold
+static bool   g_help_open = false;   // the finger was lifted, the description stays until the next touch
 
 static int    g_action_hit = 0;     // action button under the finger (Action), 0 none
 
@@ -525,14 +526,14 @@ static void schedule_release(MouseEventType type)
 // Click = move, press now, release BUTTON_HOLD_MS later (from sk_touch_update). The cursor is moved to the point first
 // and stays there until the next gesture: Power::detect_action reads mouse.cur_x/cur_y (OPOWER.cpp, test_detect) when
 // the game processes the press a frame later, not the click position stored in the event.
-// flash: confirmation ring (always for right clicks).
+// flash: confirmation ring (always for right clicks), on the map only.
 static void click_game(int lx, int ly, float px, float py, bool right, bool flash = false)
 {
 	flush_release();
 	move_cursor(lx, ly);
 	mouse.add_event(right ? RIGHT_BUTTON : LEFT_BUTTON);
 	schedule_release(right ? RIGHT_BUTTON_RELEASE : LEFT_BUTTON_RELEASE);
-	if (right || flash)
+	if ((right || flash) && in_map_rect(px, py))
 	{
 		g_flash_at = SDL_GetTicks();
 		g_flash_x = px;
@@ -775,6 +776,7 @@ static void reset_state(void)
 	g_btn_done = false;
 	g_place_grab = false;
 	g_action_hit = A_NONE;
+	g_help_open = false;
 	sample_reset();
 	sk_camera_stop_fling();
 }
@@ -836,6 +838,8 @@ void sk_touch_update(void)
 
 int sk_touch_help_wanted(void)
 {
+	if (g_help_open)
+		return 1;
 	if (g_mode != M_LONG || g_pan_start_map)
 		return 0;
 	if (!g_help_primed)
@@ -864,7 +868,9 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		{
 			if (e->type == SDL_KEYDOWN && !e->key.repeat)
 			{
-				if (sk_cheats_is_open())
+				if (g_help_open)
+					g_help_open = false;   // Back closes the description
+				else if (sk_cheats_is_open())
 					sk_cheats_close();   // Back closes the panel instead of sending Esc
 				else
 					push_key(SDLK_ESCAPE);
@@ -901,6 +907,16 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	SDL_FingerID id = e->tfinger.fingerId;
 	Uint32 now = SDL_GetTicks();
 	float slop = TOUCH_SLOP_LOGICAL * g.scale;
+
+	//---------------------------------------------------------------- open description: this touch only closes it
+	if (g_help_open && e->type == SDL_FINGERDOWN)
+	{
+		g_help_open = false;
+		g_f[0] = Finger{ id, px, py, px, py };
+		g_game_fingers = 1;
+		g_mode = M_WAIT_UP;
+		return 1;
+	}
 
 	//---------------------------------------------------------------- cheats panel (never reaches the game)
 	{
@@ -1222,7 +1238,7 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		if (g_place_on && g_pan_start_map)
 			place_tap(g, f->x0, f->y0);   // a right click here would silently cancel the command
 		else if (!g_pan_start_map && g_help_shown)
-			;   // the hold was for the description
+			g_help_open = true;   // the hold was for the description: leave it readable, no click
 		else
 		{
 			to_game(g, f->x0, f->y0, &lx, &ly);
@@ -1466,7 +1482,8 @@ static void draw_feedback(SDL_Renderer *r, const Geometry &g)
 	float rmax = g.out_h * RING_MAX_FRAC;
 	float th = rmax / 8 + 2;
 
-	if (g_mode == M_PENDING)
+	// The ring announces box-select, so it belongs to the map; elsewhere it would only cover the description.
+	if (g_mode == M_PENDING && g_pan_start_map)
 	{
 		Uint32 held = now - g_t0;
 		if (held >= RING_DELAY_MS)
@@ -1477,7 +1494,7 @@ static void draw_feedback(SDL_Renderer *r, const Geometry &g)
 			draw_ring(r, g_f[0].x0, g_f[0].y0, rmax * (0.25f + 0.75f * p), th);
 		}
 	}
-	if (g_mode == M_LONG)
+	if (g_mode == M_LONG && g_pan_start_map)
 	{
 		// armed: steady full ring (lift = click, move = box-select)
 		SDL_SetRenderDrawColor(r, 255, 255, 190, 230);
