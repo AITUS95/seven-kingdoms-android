@@ -522,6 +522,11 @@ static void draw_label(SDL_Renderer *r, const Rect &b, int sc, const char *l1, c
 	draw_text_centered(r, b, y + 9 * sc, sc, l2);
 }
 
+void sk_cheats_draw_label(SDL_Renderer *r, int x, int y, int w, int h, int scale, const char *s)
+{
+	draw_label(r, Rect{ x, y, w, h }, scale, s, NULL);
+}
+
 static int fit_scale(int maxw, int maxh, const char *s)
 {
 	int n = (int)strlen(s);

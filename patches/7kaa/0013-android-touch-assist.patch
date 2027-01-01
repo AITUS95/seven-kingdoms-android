@@ -1,0 +1,319 @@
+--- a/src/OFIRMIF.cpp
++++ b/src/OFIRMIF.cpp
+@@ -555,7 +555,13 @@
+ 		x = INFO_X1+6+i%4*50;
+ 		y = pop_disp_y1+1+i/4*29;
+ 
++#ifdef __ANDROID__
++		// Fingers: the whole cell of the worker (portrait, skill number and hit bar) is the target, not only the portrait.
++		// Cells are 50x29 apart, so they never overlap.
++		switch( mouse.any_click(x-2, y-1, x+46, y+26, LEFT_BUTTON) ? 1 : (mouse.any_click(x-2, y-1, x+46, y+26, RIGHT_BUTTON) ? 2 : 0) )
++#else
+ 		switch( mouse.any_click(x, y, x+27, y+23, LEFT_BUTTON) ? 1 : (mouse.any_click(x, y, x+27, y+23, RIGHT_BUTTON) ? 2 : 0) )
++#endif
+ 		{
+ 			case 1:         // left button to select worker
+ 				if (selected_worker_id == worker_id_array[i])
+--- a/src/OPOWER.cpp
++++ b/src/OPOWER.cpp
+@@ -42,6 +42,8 @@
+ #include <OREMOTE.h>
+ #ifdef __ANDROID__
+ #include <OGRPSEL.h>
++#include <OFIRMRES.h>
++#include <OGAME.h>
+ #include <sk_game.h>
+ #endif
+ 
+@@ -2385,6 +2387,169 @@
+ //--------- End of function sk_game_tap_is_command ---------//
+ 
+ 
++//-------- Begin of function sk_game_get_context --------//
++//
++// What the touch layer needs to offer the right on-screen buttons: the pending command (and the footprint to preview),
++// whether a worker/soldier/overseer shown in the info panel can be sent out, whether own units are selected.
++//
++static int sk_map_input_ok()		// same gate as Power::mouse_handler()
++{
++	return sys.sys_flag == SYS_RUN && sys.view_mode == MODE_NORMAL && power.enable_flag && !power.win_opened &&
++		!Box::opened_flag && !sys.signal_exit_flag && nation_array.player_recno && world.zoom_matrix;
++}
++
++// The own firm whose highlighted worker (or overseer, when no worker is highlighted) a right click would mobilize, or NULL.
++static Firm* sk_exit_firm()
++{
++	if( !firm_array.selected_recno || firm_array.is_deleted(firm_array.selected_recno) )
++		return NULL;
++
++	Firm *firmPtr = firm_array[firm_array.selected_recno];
++
++	if( !firmPtr->own_firm() || firmPtr->under_construction )
++		return NULL;
++
++	if( firmPtr->selected_worker_id > 0 )
++		return firmPtr->selected_worker_id <= firmPtr->worker_count ? firmPtr : NULL;
++
++	// only these firms show an overseer portrait (FirmCamp::detect_info, FirmBase::detect_info)
++	return firmPtr->overseer_recno && (firmPtr->firm_id == FIRM_CAMP || firmPtr->firm_id == FIRM_BASE) ? firmPtr : NULL;
++}
++
++void sk_game_get_context(SkGameContext *c)
++{
++	memset( c, 0, sizeof(*c) );
++
++	if( !sk_map_input_ok() )
++		return;
++
++	c->top_x = world.zoom_matrix->top_x_loc;
++	c->top_y = world.zoom_matrix->top_y_loc;
++	c->map_w = world.zoom_matrix->max_x_loc;
++	c->map_h = world.zoom_matrix->max_y_loc;
++	c->command = power.command_id;
++	c->tutorial = game.game_mode == GAME_TUTORIAL;
++
++	switch( power.command_id )
++	{
++		case COMMAND_BUILD_FIRM:
++			c->place   = SK_PLACE_BUILD;
++			c->place_w = firm_res[power.command_para]->loc_width;
++			c->place_h = firm_res[power.command_para]->loc_height;
++			break;
++
++		case COMMAND_SETTLE:
++			if( unit_array.selected_recno && !unit_array.is_deleted(unit_array.selected_recno) )
++			{
++				c->place   = SK_PLACE_SETTLE;
++				c->place_w = STD_TOWN_LOC_WIDTH;
++				c->place_h = STD_TOWN_LOC_HEIGHT;
++			}
++			break;
++
++		case COMMAND_GOD_CAST_POWER:
++			c->place   = SK_PLACE_CAST;
++			c->place_w = c->place_h = 1;
++			break;
++	}
++
++	c->can_exit = sk_exit_firm() != NULL;
++	c->units_selected = unit_array.selected_recno && !unit_array.is_deleted(unit_array.selected_recno) &&
++		unit_array[unit_array.selected_recno]->is_own();
++}
++//--------- End of function sk_game_get_context ---------//
++
++
++//-------- Begin of function sk_game_place_valid --------//
++//
++// Can the pending command be carried out with its top-left tile at (xLoc,yLoc)? Same tests as the game's own preview,
++// ZoomMatrix::draw_build_marker().
++//
++int sk_game_place_valid(int xLoc, int yLoc)
++{
++	switch( power.command_id )
++	{
++		case COMMAND_BUILD_FIRM:
++			return world.can_build_firm(xLoc, yLoc, power.command_para, unit_array.selected_recno) != 0;
++
++		case COMMAND_SETTLE:
++			return world.can_build_town(xLoc, yLoc, unit_array.selected_recno) != 0;
++	}
++
++	return 1;
++}
++
++// Settling units can also join an own town: that order is given by tapping the town, it has no footprint to preview.
++int sk_game_place_joins_town(int xLoc, int yLoc)
++{
++	if( power.command_id != COMMAND_SETTLE || !unit_array.selected_recno || unit_array.is_deleted(unit_array.selected_recno) )
++		return 0;
++
++	if( xLoc < 0 || yLoc < 0 || xLoc >= world.zoom_matrix->max_x_loc || yLoc >= world.zoom_matrix->max_y_loc )
++		return 0;
++
++	Location *locPtr = world.get_loc(xLoc, yLoc);
++
++	return locPtr->is_town() &&
++		town_array[locPtr->town_recno()]->nation_recno == unit_array[unit_array.selected_recno]->nation_recno;
++}
++//--------- End of function sk_game_place_valid ---------//
++
++
++//-------- Begin of function sk_game_snap_to_unit --------//
++//
++// A finger is less exact than a mouse. If the tap at (*lx,*ly) hits nothing, but an own unit that is not selected yet is
++// drawn within `radius` game pixels of it, move the point onto that unit and return 1 (the tap then selects it).
++//
++int sk_game_snap_to_unit(int *lx, int *ly, int radius)
++{
++	if( !sk_map_input_ok() || power.command_id || power.test_detect(*lx, *ly) )
++		return 0;
++
++	int absX = *lx - ZOOM_X1 + World::view_top_x;
++	int absY = *ly - ZOOM_Y1 + World::view_top_y;
++	int bestDist = radius*radius + 1, bestX = 0, bestY = 0;
++
++	for( int i=unit_array.size() ; i>0 ; i-- )
++	{
++		if( unit_array.is_deleted(i) )
++			continue;
++
++		Unit *unitPtr = unit_array[i];
++
++		if( !unitPtr->is_visible() || unitPtr->hit_points <= 0 || unitPtr->selected_flag || !unitPtr->is_own() || unitPtr->is_shealth() )
++			continue;
++
++		unitPtr->update_abs_pos();
++
++		int nearX = MAX(unitPtr->abs_x1, MIN(absX, unitPtr->abs_x2));
++		int nearY = MAX(unitPtr->abs_y1, MIN(absY, unitPtr->abs_y2));
++		int dist  = (nearX-absX)*(nearX-absX) + (nearY-absY)*(nearY-absY);
++
++		if( dist < bestDist )
++		{
++			bestDist = dist;
++			bestX = nearX;
++			bestY = nearY;
++		}
++	}
++
++	if( bestDist > radius*radius )
++		return 0;
++
++	int newX = bestX - World::view_top_x + ZOOM_X1;
++	int newY = bestY - World::view_top_y + ZOOM_Y1;
++
++	if( newX < ZOOM_X1 || newX >= ZOOM_X2 || newY < ZOOM_Y1 || newY >= ZOOM_Y2 || !power.test_detect(newX, newY) )
++		return 0;
++
++	*lx = newX;
++	*ly = newY;
++	return 1;
++}
++//--------- End of function sk_game_snap_to_unit ---------//
++
++
+ //-------- Begin of function sk_game_request / sk_game_run_pending --------//
+ //
+ // One queued selection action from the toolbar (deselect, select group n, assign selection to group n). It is run from
+@@ -2433,6 +2598,40 @@
+ 			if( arg >= 1 && arg <= MAX_SELECT_GROUP_NUM )
+ 				group_select.group_units(arg);
+ 			break;
++
++		case SK_ACT_CANCEL_COMMAND:		// same as the right click in Sys::detect_view
++			power.command_id = 0;
++			info.disp();
++			break;
++
++		case SK_ACT_EXIT_FIRM:			// same as the right click on a portrait: Firm::detect_worker_list, FirmCamp/FirmBase::detect_info
++		{
++			if( remote.is_enable() && config.frame_speed == 0 )		// no orders while a multiplayer game is paused (Sys::detect_view)
++				break;
++
++			Firm *firmPtr = sk_exit_firm();
++
++			if( !firmPtr )
++				break;
++
++			if( firmPtr->selected_worker_id > 0 )
++			{
++				firmPtr->mobilize_worker(firmPtr->selected_worker_id, COMMAND_PLAYER);
++			}
++			else if( remote.is_enable() )
++			{
++				// packet structure : <firm recno>
++				short *shortPtr=(short *)remote.new_send_queue_msg(MSG_FIRM_MOBL_OVERSEER, sizeof(short));
++				shortPtr[0] = firmPtr->firm_recno;
++			}
++			else
++			{
++				firmPtr->assign_overseer(0);
++			}
++
++			info.disp();
++			break;
++		}
+ 	}
+ }
+ //--------- End of function sk_game_request / sk_game_run_pending ---------//
+--- a/src/OWORLD_Z.cpp
++++ b/src/OWORLD_Z.cpp
+@@ -66,6 +66,7 @@
+ #include <algorithm>
+ #ifdef __ANDROID__
+ #include <sk_camera.h>
++#include <sk_game.h>
+ #endif
+ 
+ //--------- Define static vars -----------//
+@@ -805,12 +806,39 @@
+ //----------- End of function ZoomMatrix::draw_weather_effects ------------//
+ 
+ 
++#ifdef __ANDROID__
++// Screen position the placement preview is drawn for: the touch layer's preview tile, else the mouse cursor (walls).
++static void marker_pos(ZoomMatrix *zoomMatrix, int *curX, int *curY)
++{
++	int xLoc, yLoc;
++
++	if( sk_touch_preview_tile(&xLoc, &yLoc) )
++	{
++		*curX = ZOOM_X1 + (xLoc - zoomMatrix->top_x_loc) * ZOOM_LOC_WIDTH  + ZOOM_LOC_WIDTH/2;
++		*curY = ZOOM_Y1 + (yLoc - zoomMatrix->top_y_loc) * ZOOM_LOC_HEIGHT + ZOOM_LOC_HEIGHT/2;
++	}
++	else
++	{
++		*curX = mouse.cur_x;
++		*curY = mouse.cur_y;
++	}
++}
++#endif
++
++
+ //---------- Begin of function ZoomMatrix::draw_build_marker -----------//
+ //
+ void ZoomMatrix::draw_build_marker()
+ {
+-	if( !(mouse.cur_x >= ZOOM_X1 && mouse.cur_x <= ZOOM_X2 &&		// if the mouse is inside the zoom area
+-			mouse.cur_y >= ZOOM_Y1 && mouse.cur_y <= ZOOM_Y2) )
++#ifdef __ANDROID__
++	int curX, curY;
++	marker_pos(this, &curX, &curY);		// a finger does not hover: the touch layer says where the preview is
++#else
++	int curX = mouse.cur_x, curY = mouse.cur_y;
++#endif
++
++	if( !(curX >= ZOOM_X1 && curX <= ZOOM_X2 &&		// if the mouse is inside the zoom area
++			curY >= ZOOM_Y1 && curY <= ZOOM_Y2) )
+ 	{
+ 		return;
+ 	}
+@@ -830,8 +858,8 @@
+ 
+ 	//----------------------------------------------//
+ 
+-	int xLoc = (mouse.cur_x-ZOOM_X1)/ZOOM_LOC_WIDTH;
+-	int yLoc = (mouse.cur_y-ZOOM_Y1)/ZOOM_LOC_HEIGHT;
++	int xLoc = (curX-ZOOM_X1)/ZOOM_LOC_WIDTH;
++	int yLoc = (curY-ZOOM_Y1)/ZOOM_LOC_HEIGHT;
+ 	int locWidth, locHeight, validAction;
+ 	Location* locPtr = world.get_loc(top_x_loc+xLoc, top_y_loc+yLoc);
+ 
+@@ -939,8 +967,15 @@
+ 	Unit* 	unitPtr = unit_array[power.command_unit_recno];
+ 	GodInfo*	godInfo = god_res[ ((UnitGod*)unitPtr)->god_id ];
+ 
+-	xLoc = (mouse.cur_x-ZOOM_X1)/ZOOM_LOC_WIDTH;
+-	yLoc = (mouse.cur_y-ZOOM_Y1)/ZOOM_LOC_HEIGHT;
++#ifdef __ANDROID__
++	int curX, curY;
++	marker_pos(this, &curX, &curY);
++#else
++	int curX = mouse.cur_x, curY = mouse.cur_y;
++#endif
++
++	xLoc = (curX-ZOOM_X1)/ZOOM_LOC_WIDTH;
++	yLoc = (curY-ZOOM_Y1)/ZOOM_LOC_HEIGHT;
+ 
+ 	int xLoc1 = xLoc - godInfo->cast_power_range + 1;
+ 	int yLoc1 = yLoc - godInfo->cast_power_range + 1;

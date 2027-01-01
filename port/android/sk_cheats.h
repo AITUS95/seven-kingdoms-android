@@ -82,6 +82,9 @@ void sk_cheats_reset_touch(void);
 // Draw the panel. The caller has already set blending and suspended the logical size.
 void sk_cheats_draw(SDL_Renderer *r, const SkCheatsView *v);
 
+// The panel's 5x7 uppercase font, for other overlay buttons: one line centred in the rectangle, in the current colour.
+void sk_cheats_draw_label(SDL_Renderer *r, int x, int y, int w, int h, int scale, const char *s);
+
 #endif // __ANDROID__
 
 #endif // SK_CHEATS_H

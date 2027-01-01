@@ -19,6 +19,13 @@
  *   Back                  Esc (closes the cheats panel first when it is open)
  *   toolbar               Pause, Slower, Faster, K, G, D, "C" cheats panel (sk_cheats.cpp), Deselect, Zoom reset,
  *                         Groups 1-5 (tap = select group, hold 0.5 s = assign the selection to the group)
+ *   action buttons        top centre of the map, only when they apply: DESELECT (own units selected), SEND OUT (a soldier,
+ *                         worker or overseer is highlighted in an own building), BUILD/SETTLE/CAST + CANCEL (placement)
+ *
+ * Placement (build, settle, cast): the PC previews the footprint and its links under the hovering mouse, and a click
+ * places it. A finger does not hover, so here the preview stays on the map: a tap moves it, dragging it moves it tile
+ * by tile, dragging elsewhere still pans, and the BUILD button places it. The preview itself is the game's own
+ * (ZoomMatrix::draw_build_marker), which asks sk_touch_preview_tile() where to draw it; the game cursor is not moved.
  */
 #ifdef __ANDROID__
 
@@ -49,6 +56,13 @@ static const float  TOOLBAR_BUTTON_FRAC = 0.15f;     // button size, fraction of
 static const float  TOOLBAR_GAP_FRAC    = 0.025f;    // gap between buttons, fraction of screen height
 static const float  STRIP_BUTTON_FRAC   = 0.11f;     // button/handle size of the collapsible strip
 
+static const float  SNAP_LOGICAL        = 16.0f; // a tap this close to an own unit selects it, in game px at zoom 1
+static const float  SNAP_ORDER_LOGICAL  = 10.0f; // same while units are selected: less, so they can be sent next to others
+static const float  PLACE_GRAB_LOGICAL  = 16.0f; // the placement preview can be grabbed this far outside its footprint
+static const int    ACTION_W_LOGICAL    = 118;   // action button size and gap, game px
+static const int    ACTION_H_LOGICAL    = 44;
+static const int    ACTION_GAP_LOGICAL  = 10;
+
 static const float  RING_MAX_FRAC       = 0.07f; // long-press ring radius at 400 ms, fraction of screen height
 static const Uint32 RING_DELAY_MS       = 120;   // ring appears after this hold time (taps stay clean)
 static const Uint32 RING_FLASH_MS       = 260;   // confirmation flash after a right click
@@ -70,7 +84,8 @@ static const float WIDE_PANEL_MAP_FRAC = 1.0f / 3.0f; // cheats panel width as a
 // State
 // ---------------------------------------------------------------------------------------------
 // M_LONG = the ring completed (armed): lift = opposite click, move = box-select (becomes M_DRAG).
-enum Mode { M_IDLE, M_PENDING, M_DRAG, M_LONG, M_TWO, M_WAIT_UP, M_BUTTON, M_PAN };
+// M_PLACE = dragging the placement preview; M_ACTION = a finger is on an action button.
+enum Mode { M_IDLE, M_PENDING, M_DRAG, M_LONG, M_TWO, M_WAIT_UP, M_BUTTON, M_PAN, M_PLACE, M_ACTION };
 
 struct Finger
 {
@@ -103,6 +118,15 @@ static int    g_sample_n = 0;
 static bool   g_release_pending = false;
 static Uint32 g_release_at = 0;
 static MouseEventType g_release_type = LEFT_BUTTON_RELEASE;
+
+static bool   g_place_on = false;   // a command is being placed
+static int    g_place_x = 0, g_place_y = 0;       // preview's top-left tile (world)
+static int    g_place_w = 1, g_place_h = 1;       // footprint, tiles
+static bool   g_place_grab = false; // the finger went down on the preview
+static int    g_place_x0 = 0, g_place_y0 = 0;     // preview tile when the drag started
+static int    g_place_lx0 = 0, g_place_ly0 = 0;   // finger when the drag started, game px
+
+static int    g_action_hit = 0;     // action button under the finger (Action), 0 none
 
 static Uint32 g_flash_at = 0;       // time of last right click (0 = none)
 static float  g_flash_x = 0, g_flash_y = 0;
@@ -497,11 +521,9 @@ static void schedule_release(MouseEventType type)
 // and stays there until the next gesture: Power::detect_action reads mouse.cur_x/cur_y (OPOWER.cpp, test_detect) when
 // the game processes the press a frame later, not the click position stored in the event.
 // flash: confirmation ring (always for right clicks).
-static void click_at(const Geometry &g, float px, float py, bool right, bool flash = false)
+static void click_game(int lx, int ly, float px, float py, bool right, bool flash = false)
 {
 	flush_release();
-	int lx, ly;
-	to_game(g, px, py, &lx, &ly);
 	move_cursor(lx, ly);
 	mouse.add_event(right ? RIGHT_BUTTON : LEFT_BUTTON);
 	schedule_release(right ? RIGHT_BUTTON_RELEASE : LEFT_BUTTON_RELEASE);
@@ -510,6 +532,216 @@ static void click_at(const Geometry &g, float px, float py, bool right, bool fla
 		g_flash_at = SDL_GetTicks();
 		g_flash_x = px;
 		g_flash_y = py;
+	}
+}
+
+static void click_at(const Geometry &g, float px, float py, bool right, bool flash = false)
+{
+	int lx, ly;
+	to_game(g, px, py, &lx, &ly);
+	click_game(lx, ly, px, py, right, flash);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Placement preview (build, settle, cast)
+// ---------------------------------------------------------------------------------------------
+static int clamp_int(int v, int lo, int hi)
+{
+	return v < lo ? lo : (v > hi ? hi : v);
+}
+
+// Tiles shown completely by the camera window: [x0,x1) x [y0,y1), world coordinates.
+static bool visible_tiles(const Geometry &g, const SkGameContext &c, int *x0, int *y0, int *x1, int *y1)
+{
+	SkCamView v;
+	sk_camera_get_view(&v);
+	if (!v.enabled || v.map_dst.w <= 0 || v.map_dst.h <= 0)
+		return false;
+	int lx0, ly0, lx1, ly1;
+	to_game(g, (float)v.map_dst.x, (float)v.map_dst.y, &lx0, &ly0);
+	to_game(g, (float)(v.map_dst.x + v.map_dst.w - 1), (float)(v.map_dst.y + v.map_dst.h - 1), &lx1, &ly1);
+	const int cell = (int)SCROLL_PX_PER_CELL;
+	*x0 = c.top_x + (lx0 + cell - 1) / cell;                       // the map view starts at x = 0 ...
+	*y0 = c.top_y + (ly0 - WIDE_TOP_BAR_H + cell - 1) / cell;      // ... and below the top bar (ZOOM_Y1)
+	*x1 = c.top_x + (lx1 + 1) / cell;
+	*y1 = c.top_y + (ly1 - WIDE_TOP_BAR_H + 1) / cell;
+	if (*x1 > c.map_w) *x1 = c.map_w;
+	if (*y1 > c.map_h) *y1 = c.map_h;
+	return *x1 > *x0 && *y1 > *y0;
+}
+
+static void game_to_tile(const SkGameContext &c, int lx, int ly, int *tx, int *ty)
+{
+	*tx = c.top_x + lx / (int)SCROLL_PX_PER_CELL;
+	*ty = c.top_y + (ly - WIDE_TOP_BAR_H) / (int)SCROLL_PX_PER_CELL;
+}
+
+// Centre of a tile in game px.
+static void tile_to_game(const SkGameContext &c, int tx, int ty, int *lx, int *ly)
+{
+	const int cell = (int)SCROLL_PX_PER_CELL;
+	*lx = (tx - c.top_x) * cell + cell / 2;
+	*ly = (ty - c.top_y) * cell + cell / 2 + WIDE_TOP_BAR_H;
+}
+
+// Once per update: start/stop placing with the game's pending command and keep the preview on screen while the map moves.
+static void place_update(void)
+{
+	SkGameContext c;
+	sk_game_get_context(&c);
+	Geometry g;
+	int x0, y0, x1, y1;
+	if (!c.place)
+	{
+		g_place_on = false;
+		if (g_mode == M_PLACE)
+			g_mode = M_WAIT_UP;
+		return;
+	}
+	if (!get_geometry(&g) || !visible_tiles(g, c, &x0, &y0, &x1, &y1))
+		return;
+	g_place_w = c.place_w;
+	g_place_h = c.place_h;
+	if (!g_place_on)
+	{
+		g_place_on = true;
+		g_place_x = (x0 + x1 - g_place_w) / 2;
+		g_place_y = (y0 + y1 - g_place_h) / 2;
+	}
+	g_place_x = clamp_int(g_place_x, x0, x1 - g_place_w > x0 ? x1 - g_place_w : x0);
+	g_place_y = clamp_int(g_place_y, y0, y1 - g_place_h > y0 ? y1 - g_place_h : y0);
+}
+
+int sk_touch_preview_tile(int *xLoc, int *yLoc)
+{
+	if (!g_place_on)
+		return 0;
+	*xLoc = g_place_x;
+	*yLoc = g_place_y;
+	return 1;
+}
+
+static bool on_preview(const Geometry &g, float px, float py)
+{
+	if (!g_place_on || !in_map_rect(px, py))
+		return false;
+	SkGameContext c;
+	sk_game_get_context(&c);
+	int lx, ly, cx, cy;
+	to_game(g, px, py, &lx, &ly);
+	tile_to_game(c, g_place_x, g_place_y, &cx, &cy);
+	const int cell = (int)SCROLL_PX_PER_CELL, pad = (int)(PLACE_GRAB_LOGICAL / sk_camera_get_zoom());
+	int x = cx - cell / 2, y = cy - cell / 2;
+	return lx >= x - pad && lx < x + g_place_w * cell + pad && ly >= y - pad && ly < y + g_place_h * cell + pad;
+}
+
+// A tap (or hold) on the map while placing: centre the preview on the finger. Settling on an own town is ordered at once.
+static void place_tap(const Geometry &g, float px, float py)
+{
+	SkGameContext c;
+	sk_game_get_context(&c);
+	int lx, ly, tx, ty;
+	to_game(g, px, py, &lx, &ly);
+	game_to_tile(c, lx, ly, &tx, &ty);
+	if (sk_game_place_joins_town(tx, ty))
+	{
+		click_game(lx, ly, px, py, false, true);
+		return;
+	}
+	g_place_x = tx - (g_place_w - 1) / 2;
+	g_place_y = ty - (g_place_h - 1) / 2;
+	place_update();
+}
+
+// Dragging the preview: it keeps its offset to the finger, so the finger need not cover the spot.
+static void place_drag_start(const Geometry &g, float px, float py)
+{
+	g_place_x0 = g_place_x;
+	g_place_y0 = g_place_y;
+	to_game_in_map(g, px, py, &g_place_lx0, &g_place_ly0);
+	g_mode = M_PLACE;
+}
+
+static void place_drag(const Geometry &g, float px, float py)
+{
+	int lx, ly;
+	to_game_in_map(g, px, py, &lx, &ly);
+	g_place_x = g_place_x0 + (int)lroundf((lx - g_place_lx0) / SCROLL_PX_PER_CELL);
+	g_place_y = g_place_y0 + (int)lroundf((ly - g_place_ly0) / SCROLL_PX_PER_CELL);
+	place_update();   // clamps to the visible map
+}
+
+// ---------------------------------------------------------------------------------------------
+// Action buttons
+// ---------------------------------------------------------------------------------------------
+enum Action { A_NONE, A_CONFIRM, A_CANCEL, A_EXIT, A_DESELECT };
+
+struct ActionButton { Action act; const char *label; bool enabled; Rect r; };
+
+static int layout_actions(const Geometry &g, ActionButton *b)   // room for 2
+{
+	SkCamView v;
+	sk_camera_get_view(&v);
+	if (!v.enabled)
+		return 0;
+	SkGameContext c;
+	sk_game_get_context(&c);
+	int n = 0;
+	if (c.place && g_place_on)
+	{
+		const char *label = c.place == SK_PLACE_SETTLE ? "SETTLE" : (c.place == SK_PLACE_CAST ? "CAST" : "BUILD");
+		b[n++] = ActionButton{ A_CONFIRM, label, sk_game_place_valid(g_place_x, g_place_y) != 0, Rect{ 0, 0, 0, 0 } };
+	}
+	if (c.command)
+		b[n++] = ActionButton{ A_CANCEL, "CANCEL", true, Rect{ 0, 0, 0, 0 } };
+	else if (c.can_exit)
+		b[n++] = ActionButton{ A_EXIT, "SEND OUT", true, Rect{ 0, 0, 0, 0 } };
+	else if (c.units_selected)
+		b[n++] = ActionButton{ A_DESELECT, "DESELECT", true, Rect{ 0, 0, 0, 0 } };
+
+	int w = (int)(ACTION_W_LOGICAL * g.scale), h = (int)(ACTION_H_LOGICAL * g.scale), gap = (int)(ACTION_GAP_LOGICAL * g.scale);
+	int x = v.map_dst.x + (v.map_dst.w - n * w - (n - 1) * gap) / 2;
+	int y = c.tutorial ? v.map_dst.y + v.map_dst.h - gap - h : v.map_dst.y + gap;   // news and lesson text stay readable
+	for (int i = 0; i < n; i++)
+		b[i].r = Rect{ x + i * (w + gap), y, w, h };
+	return n;
+}
+
+static Action action_hit(const Geometry &g, float x, float y)
+{
+	ActionButton b[2];
+	int n = layout_actions(g, b);
+	for (int i = 0; i < n; i++)
+		if (in_rect(b[i].r, x, y))
+			return b[i].act;
+	return A_NONE;
+}
+
+static void fire_action(const Geometry &g, Action act)
+{
+	ActionButton b[2];
+	int n = layout_actions(g, b);
+	for (int i = 0; i < n; i++)
+	{
+		if (b[i].act != act || !b[i].enabled)
+			continue;
+		switch (act)
+		{
+		case A_CONFIRM:   // the game places a pending command with a left click on the tile (Power::detect_frame)
+		{
+			SkGameContext c;
+			sk_game_get_context(&c);
+			int lx, ly;
+			tile_to_game(c, g_place_x, g_place_y, &lx, &ly);
+			click_game(lx, ly, 0, 0, false);
+			break;
+		}
+		case A_CANCEL:   sk_game_request(SK_ACT_CANCEL_COMMAND, 0); break;
+		case A_EXIT:     sk_game_request(SK_ACT_EXIT_FIRM, 0); break;
+		case A_DESELECT: sk_game_request(SK_ACT_DESELECT, 0); break;
+		default: break;
+		}
+		return;
 	}
 }
 
@@ -536,6 +768,8 @@ static void reset_state(void)
 	g_pan_start_map = false;
 	g_drag_cam = false;
 	g_btn_done = false;
+	g_place_grab = false;
+	g_action_hit = A_NONE;
 	sample_reset();
 	sk_camera_stop_fling();
 }
@@ -569,6 +803,8 @@ void sk_touch_update(void)
 	Uint32 now = SDL_GetTicks();
 	if (g_release_pending && (Sint32)(now - g_release_at) >= 0)
 		flush_release();
+
+	place_update();
 
 	// Ring complete: armed. The click happens on lift (opposite of a tap) or the gesture becomes a box-select.
 	if (g_mode == M_PENDING && (Sint32)(now - g_t0) >= (Sint32)LONG_PRESS_MS)
@@ -668,6 +904,27 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		return 1;
 	}
 
+	//---------------------------------------------------------------- action button finger
+	if (g_mode == M_ACTION)
+	{
+		if (id != g_btn_finger)
+			return 1;
+		if (e->type == SDL_FINGERMOTION)
+		{
+			if (action_hit(g, px, py) != g_action_hit)
+				g_action_hit = A_NONE;   // slid off: the lift does nothing
+		}
+		else if (e->type == SDL_FINGERUP)
+		{
+			Action act = (Action)g_action_hit;
+			g_action_hit = A_NONE;
+			g_mode = M_IDLE;
+			if (act != A_NONE && action_hit(g, px, py) == act)
+				fire_action(g, act);
+		}
+		return 1;
+	}
+
 	//---------------------------------------------------------------- finger down
 	if (e->type == SDL_FINGERDOWN)
 	{
@@ -686,6 +943,17 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			}
 			return 1;
 		}
+		if (g_mode == M_IDLE && g_game_fingers == 0)
+		{
+			Action act = action_hit(g, px, py);
+			if (act != A_NONE)
+			{
+				g_mode = M_ACTION;
+				g_btn_finger = id;
+				g_action_hit = act;
+				return 1;
+			}
+		}
 		int lx, ly;
 		if (!to_logical(g, px, py, &lx, &ly))
 			return 1;   // letterbox margin: never a game click
@@ -699,6 +967,7 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			g_t0 = now;
 			g_pan_start_map = in_map_rect(px, py);   // a drag from here pans the camera (or box-selects after the ring)
 			g_drag_cam = false;
+			g_place_grab = on_preview(g, px, py);
 			sample_reset();
 		}
 		else if ((g_mode == M_PENDING || g_mode == M_PAN) && g_game_fingers == 1)
@@ -736,7 +1005,12 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		case M_PENDING:
 		{
 			float dx = px - f->x0, dy = py - f->y0;
-			if (dx * dx + dy * dy >= slop * slop && g_pan_start_map)
+			if (dx * dx + dy * dy >= slop * slop && g_place_on && g_place_grab)
+			{
+				place_drag_start(g, f->x0, f->y0);
+				place_drag(g, px, py);
+			}
+			else if (dx * dx + dy * dy >= slop * slop && g_pan_start_map)
 			{
 				// Drag that started on the main map before the ring completed: pan the camera.
 				g_mode = M_PAN;
@@ -765,7 +1039,15 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		{
 			// Moved after the ring: box-select from the press point (the game's own left-button drag frame).
 			float dx = px - f->x0, dy = py - f->y0;
-			if (g_pan_start_map && dx * dx + dy * dy >= slop * slop)
+			if (g_place_on && g_pan_start_map)
+			{
+				if (g_place_grab && dx * dx + dy * dy >= slop * slop)
+				{
+					place_drag_start(g, f->x0, f->y0);
+					place_drag(g, px, py);
+				}
+			}
+			else if (g_pan_start_map && dx * dx + dy * dy >= slop * slop)
 			{
 				int lx, ly;
 				flush_release();
@@ -789,6 +1071,9 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			move_cursor(lx, ly);
 			break;
 		}
+		case M_PLACE:
+			place_drag(g, px, py);
+			break;
 		case M_PAN:
 			sk_camera_transform(g_pan_last_x, g_pan_last_y, px, py, 1.0f);
 			g_pan_last_x = px;
@@ -856,8 +1141,20 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	case M_PENDING:   // tap: smart tap = right click if the game would order the selection there, else left click
 	{
 		int lx, ly;
-		to_game(g, f->x0, f->y0, &lx, &ly);
-		click_at(g, f->x0, f->y0, sk_game_tap_is_command(lx, ly) != 0);
+		if (g_place_on && g_pan_start_map)
+			place_tap(g, f->x0, f->y0);
+		else
+		{
+			to_game(g, f->x0, f->y0, &lx, &ly);
+			if (g_pan_start_map)
+			{
+				SkGameContext c;
+				sk_game_get_context(&c);
+				float radius = c.units_selected ? SNAP_ORDER_LOGICAL : SNAP_LOGICAL;
+				sk_game_snap_to_unit(&lx, &ly, (int)(radius / sk_camera_get_zoom() + 0.5f));
+			}
+			click_game(lx, ly, f->x0, f->y0, sk_game_tap_is_command(lx, ly) != 0);
+		}
 		g_mode = M_IDLE;
 		g_game_fingers = 0;
 		break;
@@ -890,9 +1187,14 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	case M_LONG:   // held, not moved: the opposite of what a tap would do at the press point
 	{
 		int lx, ly;
-		to_game(g, f->x0, f->y0, &lx, &ly);
-		bool tap_would_command = sk_game_tap_is_command(lx, ly) != 0;
-		click_at(g, f->x0, f->y0, !tap_would_command, true);
+		if (g_place_on && g_pan_start_map)
+			place_tap(g, f->x0, f->y0);   // a right click here would silently cancel the command
+		else
+		{
+			to_game(g, f->x0, f->y0, &lx, &ly);
+			bool tap_would_command = sk_game_tap_is_command(lx, ly) != 0;
+			click_at(g, f->x0, f->y0, !tap_would_command, true);
+		}
 		g_mode = M_IDLE;
 		g_game_fingers = 0;
 		break;
@@ -906,6 +1208,11 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		g_game_fingers = 1;
 		g_f[0] = (f == &g_f[0]) ? g_f[1] : g_f[0];
 		g_mode = M_WAIT_UP;
+		break;
+	case M_PLACE:
+		place_drag(g, px, py);
+		g_game_fingers = 0;
+		g_mode = M_IDLE;
 		break;
 	case M_WAIT_UP:
 		g_game_fingers = 0;
@@ -1099,6 +1406,26 @@ static void draw_toolbar(SDL_Renderer *r, const Geometry &g)
 	}
 }
 
+static void draw_actions(SDL_Renderer *r, const Geometry &g)
+{
+	ActionButton b[2];
+	int n = layout_actions(g, b);
+	int edge = g.out_h / 300 + 1;
+	int sc = (int)(ACTION_W_LOGICAL * g.scale) / (8 * 6 + 10);  // the longest label has 8 characters
+	if (sc < 1) sc = 1;
+	for (int i = 0; i < n; i++)
+	{
+		const Rect &q = b[i].r;
+		int alpha = b[i].enabled ? 255 : 110;
+		set_col(r, g_mode == M_ACTION && g_action_hit == b[i].act && b[i].enabled ? COL_BTN_DOWN : COL_BTN);
+		fill(r, q.x, q.y, q.w, q.h);
+		set_col(r, COL_EDGE, alpha);
+		frame(r, q, edge);
+		set_col(r, COL_GLYPH, alpha);
+		sk_cheats_draw_label(r, q.x, q.y, q.w, q.h, sc, b[i].label);
+	}
+}
+
 static void draw_feedback(SDL_Renderer *r, const Geometry &g)
 {
 	Uint32 now = SDL_GetTicks();
@@ -1158,6 +1485,7 @@ void sk_touch_draw(SDL_Renderer *r)
 	SDL_RenderSetLogicalSize(r, 0, 0);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
+	draw_actions(r, g);
 	draw_toolbar(r, g);
 	SkCheatsView cv = cheats_view(g);
 	sk_cheats_draw(r, &cv);

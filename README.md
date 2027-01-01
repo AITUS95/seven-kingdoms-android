@@ -39,6 +39,16 @@ where you touch.
 | Two-finger tap | Right click at the midpoint |
 | Back | In-game menu (Esc) |
 
+**Action buttons** appear over the map only when they apply:
+
+| Button | When | Effect |
+|---|---|---|
+| DESELECT | Your units are selected | Selects nothing, so the next tap selects instead of giving an order |
+| SEND OUT | A soldier, worker or overseer is highlighted in one of your buildings | That person leaves the building. Tap a portrait to highlight it; long-pressing a portrait does the same as the button |
+| BUILD / SETTLE / CAST and CANCEL | You chose a building, Settle or a Greater Being's power | The game's preview (footprint, and links to towns and buildings) stays on the map. Tap to move it, drag it to adjust it tile by tile, drag elsewhere to move around the map, then confirm. The button is greyed out where the game would not allow it |
+
+A tap that just misses one of your units still selects it.
+
 On-screen keyboard: tapping a name field (new game, save game) opens the phone's keyboard; Enter closes it.
 
 **Toolbar.** The game is 4:3, so on a phone it has black bars on both sides. The right-hand bar holds
@@ -141,6 +151,7 @@ with a different key cannot update an installed copy.
 | `patches/7kaa/0010` | Map camera: drag to pan, pinch to zoom, minimap box (`port/android/sk_camera.cpp`) |
 | `patches/7kaa/0011` | Smart tap (asks the game's own cursor logic whether a tap is an order), toolbar group and deselect actions |
 | `patches/7kaa/0012` | LAN multiplayer: menu enabled, own-address line, Enter Address default, 60 s ENet peer timeout, MulticastLock hooks, match and out-of-sync notices (`port/android/sk_net.cpp`) |
+| `patches/7kaa/0013` | Touch assist: action buttons (deselect, send out of a building, confirm/cancel placement), placement preview without a hovering mouse, tap tolerance for units, larger portrait targets |
 | `patches/sdl/0001` | Soft-keyboard Backspace on Android 10+ (Gboard): the IME buffer starts empty while the game field is pre-filled, so delete and DEL key events are forwarded to the game as backspaces (`SDLInputConnection`) |
 | `port/CMakeLists.txt` | Builds SDL2, openal-soft (OpenSL ES backend), enet and the game as `libmain.so` |
 | `android/` | Gradle project, activity (fullscreen, keep screen on), Licences screen |
