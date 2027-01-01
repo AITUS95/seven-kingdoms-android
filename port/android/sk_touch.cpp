@@ -17,7 +17,8 @@
  *                         closes the description. A right click on lift where the game has none
  *   hold, then move       box-select (game's own left-button drag frame) from the press point; lift ends it
  *   one-finger drag       on the main map: pan the camera (sk_camera.cpp), fling on release; elsewhere: left-button drag
- *   two-finger tap        right click at the midpoint
+ *   hold + second tap     right click under the held finger (>= 150 ms), repeatable while it stays down
+ *   two-finger tap        both at once: right click at the midpoint
  *   two fingers on map    pinch zoom about the midpoint + pan (camera); elsewhere: scroll in whole cells
  *   Back                  Esc (closes the cheats panel first when it is open)
  *   toolbar               Pause, Slower, Faster, K, G, D, "C" cheats panel (sk_cheats.cpp), Deselect, Zoom reset,
@@ -47,6 +48,8 @@
 static const Uint32 LONG_PRESS_MS       = 400;   // hold time for a right click
 static const float  TOUCH_SLOP_LOGICAL  = 12.0f; // max movement for a tap/long-press, in game pixels (scale ~2 on every supported phone)
 static const Uint32 TWO_TAP_MAX_MS      = 350;   // two-finger tap must be shorter than this
+static const Uint32 CHORD_MIN_MS        = 150;   // second finger this much later than the first = tap while holding, not a two-finger tap
+static const Uint32 CHORD_TAP_MAX_MS    = 500;   // the second finger's tap must be shorter than this
 static const Uint32 BUTTON_HOLD_MS      = 60;    // injected click: press-to-release delay (lets polled button state see it)
 static const float  SCROLL_PX_PER_CELL  = 32.0f; // map cell size in the zoom window (ZOOM_LOC_WIDTH/HEIGHT)
 static const Uint32 FLING_SAMPLE_MS     = 100;   // finger velocity = movement over the last this-many ms
@@ -87,8 +90,9 @@ static const float WIDE_PANEL_MAP_FRAC = 1.0f / 3.0f; // cheats panel width as a
 // State
 // ---------------------------------------------------------------------------------------------
 // M_LONG = the ring completed (armed): lift = opposite click, move = box-select (becomes M_DRAG).
+// M_HOLD = a tap with a second finger right-clicked, the first finger is still down: more taps click again.
 // M_PLACE = dragging the placement preview; M_ACTION = a finger is on an action button.
-enum Mode { M_IDLE, M_PENDING, M_DRAG, M_LONG, M_TWO, M_WAIT_UP, M_BUTTON, M_PAN, M_PLACE, M_ACTION };
+enum Mode { M_IDLE, M_PENDING, M_DRAG, M_LONG, M_TWO, M_WAIT_UP, M_BUTTON, M_PAN, M_PLACE, M_ACTION, M_HOLD };
 
 struct Finger
 {
@@ -105,6 +109,8 @@ static Finger g_f[2];
 static int    g_game_fingers = 0;   // tracked fingers currently down
 static Uint32 g_t0 = 0;             // gesture start time
 static bool   g_two_moved = false;
+static bool   g_chord = false;      // the second finger came while the first was being held: its tap right-clicks at the first
+static float  g_chord_x = 0, g_chord_y = 0;         // where that click goes, output px
 static float  g_two_last_mx = 0, g_two_last_my = 0; // last midpoint used for scrolling
 static float  g_scroll_acc_x = 0, g_scroll_acc_y = 0;
 static bool   g_two_cam = false;    // the two-finger gesture drives the camera (started on the map)
@@ -979,7 +985,10 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 	if (e->type == SDL_FINGERDOWN)
 	{
 		sk_camera_stop_fling();   // a new touch stops a fling
-		int hit = toolbar_hit(g, px, py);
+		// Second finger while the first is being held. It may land anywhere, also on the toolbar or in the margin.
+		bool chord = g_game_fingers == 1 && (g_mode == M_LONG || g_mode == M_HOLD ||
+			(g_mode == M_PENDING && (Sint32)(now - g_t0) >= (Sint32)CHORD_MIN_MS));
+		int hit = chord ? -1 : toolbar_hit(g, px, py);
 		if (hit != -1)
 		{
 			// Toolbar / handle / dead margin. Only starts a toolbar press when nothing else is going on.
@@ -1005,7 +1014,7 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			}
 		}
 		int lx, ly;
-		if (!to_logical(g, px, py, &lx, &ly))
+		if (!to_logical(g, px, py, &lx, &ly) && !chord)
 			return 1;   // letterbox margin: never a game click
 
 		if (g_mode == M_IDLE)
@@ -1020,8 +1029,22 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 			g_place_grab = on_preview(g, px, py);
 			sample_reset();
 		}
-		else if ((g_mode == M_PENDING || g_mode == M_PAN) && g_game_fingers == 1)
+		else if (chord || ((g_mode == M_PENDING || g_mode == M_PAN) && g_game_fingers == 1))
 		{
+			g_chord = chord;
+			if (chord)
+			{
+				// Aim at the press point, so small drift does not matter, unless the finger has clearly moved on.
+				float dx = g_f[0].x - g_f[0].x0, dy = g_f[0].y - g_f[0].y0;
+				if (g_mode != M_HOLD || dx * dx + dy * dy >= slop * slop)
+				{
+					bool moved = dx * dx + dy * dy >= slop * slop;
+					g_chord_x = moved ? g_f[0].x : g_f[0].x0;
+					g_chord_y = moved ? g_f[0].y : g_f[0].y0;
+				}
+				g_f[0].x0 = g_f[0].x;   // movement from here on is a pinch/pan
+				g_f[0].y0 = g_f[0].y;
+			}
 			bool was_pan = g_mode == M_PAN;
 			g_f[1] = Finger{ id, px, py, px, py };
 			g_game_fingers = 2;
@@ -1254,7 +1277,18 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		break;
 	}
 	case M_TWO:
-		if (!g_two_moved && (Sint32)(now - g_t0) < (Sint32)TWO_TAP_MAX_MS)
+		if (g_chord && !g_two_moved && (Sint32)(now - g_t0) < (Sint32)CHORD_TAP_MAX_MS)
+		{
+			click_at(g, g_chord_x, g_chord_y, true);
+			if (f == &g_f[1])
+			{
+				g_two_cam = false;
+				g_game_fingers = 1;
+				g_mode = M_HOLD;   // the first finger is still down: its lift does nothing, another tap clicks again
+				break;
+			}
+		}
+		else if (!g_chord && !g_two_moved && (Sint32)(now - g_t0) < (Sint32)TWO_TAP_MAX_MS)
 			click_at(g, (g_f[0].x0 + g_f[1].x0) / 2, (g_f[0].y0 + g_f[1].y0) / 2, true);
 		g_scroll_acc_x = g_scroll_acc_y = 0;
 		g_two_cam = false;
@@ -1268,6 +1302,7 @@ int sk_touch_handle_event(const SDL_Event *e, SDL_Window *window, SDL_Renderer *
 		g_game_fingers = 0;
 		g_mode = M_IDLE;
 		break;
+	case M_HOLD:
 	case M_WAIT_UP:
 		g_game_fingers = 0;
 		g_mode = M_IDLE;
