@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <multiplayer.h>
 #include "sk_net.h"
+#include "sk_i18n.h"
 
 #define LOG_TAG "7kaa"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -155,9 +156,9 @@ const char *sk_net_address_line(void)
 		call_activity_string("getLocalIpv4Addresses", list, sizeof(list));
 
 	if (list[0])
-		snprintf(line, sizeof(line), "Your address: %s", list);
+		snprintf(line, sizeof(line), sk_tr("Your address: %s", "Il tuo indirizzo: %s"), list);
 	else
-		snprintf(line, sizeof(line), "Your address: not on a Wi-Fi network");
+		snprintf(line, sizeof(line), "%s", sk_tr("Your address: not on a Wi-Fi network", "Il tuo indirizzo: nessuna rete Wi-Fi"));
 	stamp = now;
 	have = true;
 	return line;

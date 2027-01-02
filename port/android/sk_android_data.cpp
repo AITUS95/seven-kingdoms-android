@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "sk_android.h"
+#include "sk_i18n.h"
 
 static const char *const APP_TITLE = "Seven Kingdoms";
 static const char *const ASSET_PREFIX = "gamedata/";
@@ -196,6 +197,7 @@ void sk_android_prepare_data(void)
 	if (setenv("SKDATA", dataDir.c_str(), 1) != 0)
 		fail(std::string("setenv(SKDATA) failed: ") + strerror(errno));
 	SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "data: SKDATA=%s", dataDir.c_str());
+	sk_i18n_init(dataDir.c_str());
 }
 
 #endif // __ANDROID__

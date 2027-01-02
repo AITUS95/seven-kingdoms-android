@@ -98,6 +98,18 @@ months; save manually before closing the app if you want to keep your exact posi
 - Runs fullscreen with the system bars hidden (swipe from an edge to show them briefly).
 - Long-press the app icon and choose **Licences** to read the game and music licences.
 
+## Languages
+
+The game is in English or Italian and follows the language of the phone. On Android 13 and later it can be set
+for the game alone: **Settings > Apps > Seven Kingdoms > Language**. Close and reopen the game after a change.
+
+Everything is translated: menus, orders, news, diplomacy, help, lessons, scenarios, and the text drawn inside
+pictures (menus, buttons, building icons, encyclopedia, lesson and scenario titles). Proper names stay as they are.
+
+To add a language, create `localization/<xx>/messages.po` (ISO-8859-1 characters only, the game fonts have no
+others), optionally `images.delta` made with `localization/localize.py pack`, add it to `detect_language()` in
+`port/android/sk_i18n.cpp`, and bump `port/data_version.txt`.
+
 ## Multiplayer (Wi-Fi, experimental)
 
 Two or more phones on the same Wi-Fi network (or one phone's hotspot) can play the game's own multiplayer.
@@ -154,6 +166,8 @@ with a different key cannot update an installed copy.
 | `patches/7kaa/0011` | Smart tap (asks the game's own cursor logic whether a tap is an order), toolbar group and deselect actions |
 | `patches/7kaa/0012` | LAN multiplayer: menu enabled, own-address line, Enter Address default, 60 s ENet peer timeout, MulticastLock hooks, match and out-of-sync notices (`port/android/sk_net.cpp`) |
 | `patches/7kaa/0013` | Touch assist: action buttons (deselect, send out of a building, confirm/cancel placement), placement preview without a hovering mouse, tap tolerance for units, larger portrait targets |
+| `patches/7kaa/0014` | Encyclopedia: black box over the pictures on wide screens |
+| `patches/7kaa/0015` | Translations: gettext calls and game files go through `port/android/sk_i18n.cpp`; strings the game never marked for translation |
 | `patches/sdl/0001` | Soft-keyboard Backspace on Android 10+ (Gboard): the IME buffer starts empty while the game field is pre-filled, so delete and DEL key events are forwarded to the game as backspaces (`SDLInputConnection`) |
 | `port/CMakeLists.txt` | Builds SDL2, openal-soft (OpenSL ES backend), enet and the game as `libmain.so` |
 | `android/` | Gradle project, activity (fullscreen, keep screen on), Licences screen |

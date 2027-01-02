@@ -15,6 +15,7 @@
 #include <string.h>
 #include <SDL.h>
 #include "sk_cheats.h"
+#include "sk_i18n.h"
 #include "sk_text.h"
 
 // ---------------------------------------------------------------------------------------------
@@ -62,29 +63,31 @@ struct CheatDef
 {
 	const char *line1;
 	const char *line2;     // for toggles this is the stem; " ON"/" OFF" is appended
+	const char *it1;       // the same two lines in Italian (10 characters at most)
+	const char *it2;
 	SDL_Keycode key;       // 0 for the direct-call kinds (K_REP, K_RACE, K_HEAL)
 	Kind kind;
 	int arg;               // K_UNIT: argument of sk_cheats_unit_cheat; K_REP / K_RACE: +10 or -10
 };
 
 static const CheatDef CHEATS[CHEAT_COUNT] = {
-	{ "CASH",     "+1000",      SDLK_c,            K_ONESHOT, 0 },  // 'c'  add_cheat(1000)
-	{ "FOOD",     "+1000",      SDLK_BACKSLASH,    K_ONESHOT, 0 },  // '\'  add_food(1000)
-	{ "ALL TECH", "AND GODS",   SDLK_n,            K_ONESHOT, 0 },  // 'n'
-	{ "REVEAL",   "MAP",        SDLK_SLASH,        K_ONESHOT, 0 },  // '/'
-	{ "TOWN",     "POP +10",    SDLK_SEMICOLON,    K_ONESHOT, 0 },  // ';'  needs a selected town
-	{ "IMMORTAL", "KING",       SDLK_u,            K_UNDIE, 0 },    // 'u'  toggle
-	{ "PRAYER",   "MAX",        SDLK_EQUALS,       K_ONESHOT, 0 },  // '='  needs a selected Seat of Power base
-	{ "FIRM",     "FULL HP",    SDLK_MINUS,        K_ONESHOT, 0 },  // '-'  needs a selected firm
-	{ "FAST",     "BUILD",      SDLK_z,            K_FAST, 0 },     // 'z'  toggle
-	{ "COMBAT",   "+20",        SDLK_LEFTBRACKET,  K_UNIT, 0 },     // '['  every selected own unit (OSYS.cpp detect_cheat_key)
-	{ "SKILL",    "+20",        SDLK_RIGHTBRACKET, K_UNIT, 1 },     // ']'  every selected own unit
-	{ "SPY",      "SKILL +20",  SDLK_QUOTE,        K_UNIT, 2 },     // '\'' every selected own spy
-	{ "REPUTATION", "+10",      SDLK_UNKNOWN,      K_REP, 10 },     // 'r'  scenario key, sk_cheats_reputation(+10)
-	{ "REPUTATION", "-10",      SDLK_UNKNOWN,      K_REP, -10 },    // 'e'  scenario key, sk_cheats_reputation(-10)
-	{ "RACE POP", "+10",        SDLK_UNKNOWN,      K_RACE, 10 },    // 'w'  scenario key, race of the selected town (sk_cheats_race_pop)
-	{ "RACE POP", "-10",        SDLK_UNKNOWN,      K_RACE, -10 },   // 'q'  scenario key, same race logic
-	{ "HEAL ALL", "",           SDLK_UNKNOWN,      K_HEAL, 0 },     // every own unit and firm (sk_cheats_heal_all)
+	{ "CASH",       "+1000",      "MONETE",     "+1000",      SDLK_c,            K_ONESHOT, 0 },  // 'c'  add_cheat(1000)
+	{ "FOOD",       "+1000",      "CIBO",       "+1000",      SDLK_BACKSLASH,    K_ONESHOT, 0 },  // '\'  add_food(1000)
+	{ "ALL TECH",   "AND GODS",   "TECNOLOGIE", "E DEI",      SDLK_n,            K_ONESHOT, 0 },  // 'n'
+	{ "REVEAL",     "MAP",        "SVELA",      "MAPPA",      SDLK_SLASH,        K_ONESHOT, 0 },  // '/'
+	{ "TOWN",       "POP +10",    "VILLAGGIO",  "POP. +10",   SDLK_SEMICOLON,    K_ONESHOT, 0 },  // ';'  needs a selected town
+	{ "IMMORTAL",   "KING",       "RE",         "ETERNO",     SDLK_u,            K_UNDIE, 0 },    // 'u'  toggle
+	{ "PRAYER",     "MAX",        "PREGHIERA",  "MAX",        SDLK_EQUALS,       K_ONESHOT, 0 },  // '='  needs a selected Seat of Power base
+	{ "FIRM",       "FULL HP",    "EDIFICIO",   "RIPARA",     SDLK_MINUS,        K_ONESHOT, 0 },  // '-'  needs a selected firm
+	{ "FAST",       "BUILD",      "EDILIZIA",   "RAPIDA",     SDLK_z,            K_FAST, 0 },     // 'z'  toggle
+	{ "COMBAT",     "+20",        "COMBATT.",   "+20",        SDLK_LEFTBRACKET,  K_UNIT, 0 },     // '['  every selected own unit (OSYS.cpp detect_cheat_key)
+	{ "SKILL",      "+20",        "ABILITA'",   "+20",        SDLK_RIGHTBRACKET, K_UNIT, 1 },     // ']'  every selected own unit
+	{ "SPY",        "SKILL +20",  "SPIA",       "ABIL. +20",  SDLK_QUOTE,        K_UNIT, 2 },     // '\'' every selected own spy
+	{ "REPUTATION", "+10",        "REPUTAZ.",   "+10",        SDLK_UNKNOWN,      K_REP, 10 },     // 'r'  scenario key, sk_cheats_reputation(+10)
+	{ "REPUTATION", "-10",        "REPUTAZ.",   "-10",        SDLK_UNKNOWN,      K_REP, -10 },    // 'e'  scenario key, sk_cheats_reputation(-10)
+	{ "RACE POP",   "+10",        "POP. RAZZA", "+10",        SDLK_UNKNOWN,      K_RACE, 10 },    // 'w'  scenario key, race of the selected town (sk_cheats_race_pop)
+	{ "RACE POP",   "-10",        "POP. RAZZA", "-10",        SDLK_UNKNOWN,      K_RACE, -10 },   // 'q'  scenario key, same race logic
+	{ "HEAL ALL",   "",           "CURA TUTTI", "",           SDLK_UNKNOWN,      K_HEAL, 0 },     // every own unit and firm (sk_cheats_heal_all)
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -327,21 +330,21 @@ static void activate(int idx)
 	{
 		// Direct calls into the patched game code (no key injection): they are synchronous.
 		if (CHEATS[i].kind == K_REP)
-			SDL_strlcpy(g_flash_msg, sk_cheats_reputation(CHEATS[i].arg) ? "DONE" : "NOT NOW", sizeof(g_flash_msg));
+			SDL_strlcpy(g_flash_msg, sk_cheats_reputation(CHEATS[i].arg) ? sk_tr("DONE", "FATTO") : sk_tr("NOT NOW", "NON ORA"), sizeof(g_flash_msg));
 		else if (CHEATS[i].kind == K_RACE)
 		{
 			int r = sk_cheats_race_pop(CHEATS[i].arg);
-			const char *m = r == SK_CHEAT_DONE ? "DONE" : r == SK_CHEAT_NO_TOWN ? "NO TOWN"
-			              : r == SK_CHEAT_NO_RACE ? "NO RACE" : "NOT NOW";
+			const char *m = r == SK_CHEAT_DONE ? sk_tr("DONE", "FATTO") : r == SK_CHEAT_NO_TOWN ? sk_tr("NO TOWN", "VILLAGGIO?")
+			              : r == SK_CHEAT_NO_RACE ? sk_tr("NO RACE", "NO RAZZA") : sk_tr("NOT NOW", "NON ORA");
 			SDL_strlcpy(g_flash_msg, m, sizeof(g_flash_msg));
 		}
 		else
 		{
 			int n = sk_cheats_heal_all();
 			if (n > 0)
-				SDL_snprintf(g_flash_msg, sizeof(g_flash_msg), "%d %s", n, n == 1 ? "UNIT" : "UNITS");
+				SDL_snprintf(g_flash_msg, sizeof(g_flash_msg), "%d %s", n, n == 1 ? sk_tr("UNIT", "UNITA'") : sk_tr("UNITS", "UNITA'"));
 			else
-				SDL_strlcpy(g_flash_msg, "NO UNIT", sizeof(g_flash_msg));
+				SDL_strlcpy(g_flash_msg, sk_tr("NO UNIT", "NO UNITA'"), sizeof(g_flash_msg));
 		}
 		g_flash_idx = idx;
 		g_flash_at = SDL_GetTicks();
@@ -446,6 +449,7 @@ static const Uint8 FONT_COLON[7]  = { 0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00 }
 static const Uint8 FONT_DOT[7]    = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C };
 static const Uint8 FONT_SLASH[7]  = { 0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10 };
 static const Uint8 FONT_BANG[7]   = { 0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04 };
+static const Uint8 FONT_APOS[7]   = { 0x0C, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00 };
 static const Uint8 FONT_QUEST[7]  = { 0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04 };
 
 static const Uint8 *glyph_rows(char c)
@@ -462,6 +466,7 @@ static const Uint8 *glyph_rows(char c)
 	case '/': return FONT_SLASH;
 	case '!': return FONT_BANG;
 	case '?': return FONT_QUEST;
+	case '\'': return FONT_APOS;
 	default:  return FONT_BLANK;
 	}
 }
@@ -538,12 +543,12 @@ static int fit_scale(int maxw, int maxh, const char *s)
 
 static const char *status_text(void)
 {
-	if (!g_st.in_game)   return "START A GAME FIRST";
-	if (g_enabling)      return g_qn ? "ENABLING..." : "TAP THE GAME MESSAGE";
-	if (!g_st.can_cheat) return "CLOSE THE GAME MENU";
-	if (g_armed)         return "READY";
-	if (g_st.cheat_on)   return "OFF: BUTTONS LOCKED";
-	return "TAP TO ENABLE CHEATS";
+	if (!g_st.in_game)   return sk_tr("START A GAME FIRST", "PRIMA INIZIA UNA PARTITA");
+	if (g_enabling)      return g_qn ? sk_tr("ENABLING...", "ATTIVAZIONE...") : sk_tr("TAP THE GAME MESSAGE", "TOCCA IL MESSAGGIO DEL GIOCO");
+	if (!g_st.can_cheat) return sk_tr("CLOSE THE GAME MENU", "CHIUDI IL MENU DI GIOCO");
+	if (g_armed)         return sk_tr("READY", "PRONTO");
+	if (g_st.cheat_on)   return sk_tr("OFF: BUTTONS LOCKED", "SPENTI: PULSANTI BLOCCATI");
+	return sk_tr("TAP TO ENABLE CHEATS", "TOCCA PER ATTIVARE I TRUCCHI");
 }
 
 void sk_cheats_draw(SDL_Renderer *r, const SkCheatsView *v)
@@ -571,7 +576,7 @@ void sk_cheats_draw(SDL_Renderer *r, const SkCheatsView *v)
 		fill(r, L.master.x, L.master.y, L.master.w, L.master.h);
 		set_col(r, usable ? COL_EDGE : COL_EDGE_OFF);
 		frame(r, L.master, edge);
-		const char *t = g_enabling ? "CHEATS: ..." : (g_armed ? "CHEATS: ON" : "CHEATS: OFF");
+		const char *t = g_enabling ? sk_tr("CHEATS: ...", "TRUCCHI: ...") : (g_armed ? sk_tr("CHEATS: ON", "TRUCCHI: ON") : sk_tr("CHEATS: OFF", "TRUCCHI: OFF"));
 		int sc = fit_scale(L.master.w - 4 * edge - 16, (int)(L.master.h * 0.5f), t);
 		set_col(r, down ? COL_TEXT_DARK : (usable ? COL_TEXT : COL_TEXT_OFF));
 		draw_label(r, L.master, sc, t, NULL);
@@ -605,19 +610,19 @@ void sk_cheats_draw(SDL_Renderer *r, const SkCheatsView *v)
 		if (c.kind == K_UNIT && flash)
 		{
 			if (g_flash_count > 0)
-				SDL_snprintf(l2, sizeof(l2), "%d %s", g_flash_count, g_flash_count == 1 ? "UNIT" : "UNITS");
+				SDL_snprintf(l2, sizeof(l2), "%d %s", g_flash_count, g_flash_count == 1 ? sk_tr("UNIT", "UNITA'") : sk_tr("UNITS", "UNITA'"));
 			else
-				SDL_snprintf(l2, sizeof(l2), "NO UNIT");
+				SDL_snprintf(l2, sizeof(l2), "%s", sk_tr("NO UNIT", "NO UNITA'"));
 		}
 		else if (c.kind == K_REP || c.kind == K_RACE || c.kind == K_HEAL)
-			SDL_snprintf(l2, sizeof(l2), "%s", flash ? g_flash_msg : c.line2);
+			SDL_snprintf(l2, sizeof(l2), "%s", flash ? g_flash_msg : sk_tr(c.line2, c.it2));
 		else if (c.kind == K_ONESHOT || c.kind == K_UNIT)
-			SDL_snprintf(l2, sizeof(l2), "%s", flash ? "SENT" : c.line2);
+			SDL_snprintf(l2, sizeof(l2), "%s", flash ? sk_tr("SENT", "INVIATO") : sk_tr(c.line2, c.it2));
 		else
-			SDL_snprintf(l2, sizeof(l2), "%s %s", c.line2, on ? "ON" : "OFF");
+			SDL_snprintf(l2, sizeof(l2), "%s %s", sk_tr(c.line2, c.it2), on ? "ON" : "OFF");
 
 		set_col(r, !enabled ? COL_TEXT_OFF : ((down || flash) ? COL_TEXT_DARK : COL_TEXT));
-		draw_label(r, L.btn[i], L.text_scale, c.line1, l2);
+		draw_label(r, L.btn[i], L.text_scale, sk_tr(c.line1, c.it1), l2);
 	}
 }
 

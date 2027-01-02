@@ -38,6 +38,7 @@
 #include <OMOUSE.h>
 #include <OCONFIG.h>
 #include "sk_touch.h"
+#include "sk_i18n.h"
 #include "sk_cheats.h"
 #include "sk_camera.h"
 #include "sk_game.h"
@@ -703,15 +704,17 @@ static int layout_actions(const Geometry &g, ActionButton *b)   // room for 2
 	int n = 0;
 	if (c.place && g_place_on)
 	{
-		const char *label = c.place == SK_PLACE_SETTLE ? "SETTLE" : (c.place == SK_PLACE_CAST ? "CAST" : "BUILD");
+		// at most 8 characters each, see draw_actions()
+		const char *label = c.place == SK_PLACE_SETTLE ? sk_tr("SETTLE", "INSEDIA")
+			: (c.place == SK_PLACE_CAST ? sk_tr("CAST", "LANCIA") : sk_tr("BUILD", "EDIFICA"));
 		b[n++] = ActionButton{ A_CONFIRM, label, sk_game_place_valid(g_place_x, g_place_y) != 0, Rect{ 0, 0, 0, 0 } };
 	}
 	if (c.command)
-		b[n++] = ActionButton{ A_CANCEL, "CANCEL", true, Rect{ 0, 0, 0, 0 } };
+		b[n++] = ActionButton{ A_CANCEL, sk_tr("CANCEL", "ANNULLA"), true, Rect{ 0, 0, 0, 0 } };
 	else if (c.can_exit)
-		b[n++] = ActionButton{ A_EXIT, "SEND OUT", true, Rect{ 0, 0, 0, 0 } };
+		b[n++] = ActionButton{ A_EXIT, sk_tr("SEND OUT", "USCITA"), true, Rect{ 0, 0, 0, 0 } };
 	else if (c.units_selected)
-		b[n++] = ActionButton{ A_DESELECT, "DESELECT", true, Rect{ 0, 0, 0, 0 } };
+		b[n++] = ActionButton{ A_DESELECT, sk_tr("DESELECT", "LASCIA"), true, Rect{ 0, 0, 0, 0 } };
 
 	int w = (int)(ACTION_W_LOGICAL * g.scale), h = (int)(ACTION_H_LOGICAL * g.scale), gap = (int)(ACTION_GAP_LOGICAL * g.scale);
 	int x = v.map_dst.x + (v.map_dst.w - n * w - (n - 1) * gap) / 2;

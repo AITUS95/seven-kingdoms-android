@@ -1,0 +1,20 @@
+--- a/src/OGAMENCY.cpp
++++ b/src/OGAMENCY.cpp
+@@ -595,7 +595,7 @@
+ 		vga_back.put_large_bitmap(NCY_X1 + 174, NCY_Y1 + 12, &pictFile);
+ 
+ 		if( !firstDisp )
+-			vga_front.bar(NCY_X1 + 174, NCY_Y1 + 12, NCY_X1 + 787, NCY_X1 + 587, 0x00);		// wipe the picture screen
++			vga_front.bar(NCY_X1 + 174, NCY_Y1 + 12, NCY_X1 + 787, NCY_Y1 + 587, 0x00);		// wipe the picture screen
+ 
+ 		if( palNamePtr && misc.is_file_exist(palNamePtr) )
+ 		{
+@@ -604,7 +604,7 @@
+ 		}
+ 
+ 		if( !firstDisp )
+-			vga_util.blt_buf(NCY_X1 + 174, NCY_Y1 + 12, NCY_X1 + 787, NCY_X1 + 587, 0);
++			vga_util.blt_buf(NCY_X1 + 174, NCY_Y1 + 12, NCY_X1 + 787, NCY_Y1 + 587, 0);
+ 
+ 		return 1;
+ 	}

@@ -83,6 +83,7 @@ set(PORT_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/android/sk_text.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/android/sk_lifecycle.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/android/sk_net.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/android/sk_i18n.cpp"
 )
 
 add_library(main SHARED ${_game_sources} ${PORT_SOURCES})

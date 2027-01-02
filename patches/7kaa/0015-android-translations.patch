@@ -1,0 +1,158 @@
+--- a/include/gettext-gnu.h
++++ b/include/gettext-gnu.h
+@@ -62,18 +62,28 @@
+    for invalid uses of the value returned from these functions.
+    On pre-ANSI systems without 'const', the config.h file is supposed to
+    contain "#define const".  */
++# ifdef __ANDROID__
++#  include "sk_i18n.h"
++#  undef gettext
++#  define gettext(Msgid) sk_gettext (Msgid)
++# else
+ # undef gettext
+ # define gettext(Msgid) ((const char *) (Msgid))
++# endif
+ # undef dgettext
+ # define dgettext(Domainname, Msgid) ((void) (Domainname), gettext (Msgid))
+ # undef dcgettext
+ # define dcgettext(Domainname, Msgid, Category) \
+     ((void) (Category), dgettext (Domainname, Msgid))
+ # undef ngettext
++# ifdef __ANDROID__
++#  define ngettext(Msgid1, Msgid2, N) sk_ngettext (Msgid1, Msgid2, N)
++# else
+ # define ngettext(Msgid1, Msgid2, N) \
+     ((N) == 1 \
+      ? ((void) (Msgid2), (const char *) (Msgid1)) \
+      : ((void) (Msgid1), (const char *) (Msgid2)))
++# endif
+ # undef dngettext
+ # define dngettext(Domainname, Msgid1, Msgid2, N) \
+     ((void) (Domainname), ngettext (Msgid1, Msgid2, N))
+--- a/src/AM.cpp
++++ b/src/AM.cpp
+@@ -422,6 +422,6 @@
+ 
+ 	game_file_array.save_new_game("ERROR.SAV");  // save a new game immediately without prompting menu
+ 
+-	box.msg( "Error encountered. The game has been saved to ERROR.SAV" );
++	box.msg( _("Error encountered. The game has been saved to ERROR.SAV") );
+ }
+ //----------- End of function extra_error_handler -------------//
+--- a/src/OCONFIG.cpp
++++ b/src/OCONFIG.cpp
+@@ -216,7 +216,7 @@
+ void Config::default_local_game_setting()
+ {
+ 	race_id = 1;
+-	strcpy(player_name, "New Player");
++	strcpy(player_name, _("New Player"));
+ 	player_nation_color = 1;
+ 	expired_flag = 0;
+ }
+--- a/src/OFILE.cpp
++++ b/src/OFILE.cpp
+@@ -30,6 +30,9 @@
+ #include <dbglog.h>
+ #include <OFILE.h>
+ #include <errno.h>
++#ifdef __ANDROID__
++#include <sk_i18n.h>
++#endif
+ 
+ DBGLOG_DEFAULT_CHANNEL(File);
+ 
+@@ -64,7 +67,11 @@
+ 	handle_error = handleError;
+ 	file_type = (FileType)fileType;
+ 
++#ifdef __ANDROID__
++	file_handle = fopen(sk_i18n_file(fileName), "rb");
++#else
+ 	file_handle = fopen(fileName, "rb");
++#endif
+ 	if (!file_handle)
+ 	{
+ 		if (handleError)
+--- a/src/OGAMSCEN.cpp
++++ b/src/OGAMSCEN.cpp
+@@ -36,6 +36,7 @@
+ #include <ONATIONA.h>
+ #include <PlayerStats.h>
+ #include <ConfigAdv.h>
++#include "gettext.h"
+ 
+ //--------- declare static vars ----------//
+ 
+@@ -118,7 +119,7 @@
+ 
+ 	if( scenInfoSize == 0 )
+ 	{
+-		box.msg( "Sorry, there is no scenario in the game directory." );
++		box.msg( _("Sorry, there is no scenario in the game directory.") );
+ 		return 0;
+ 	}
+ 
+--- a/src/OGFILEA.cpp
++++ b/src/OGFILEA.cpp
+@@ -592,7 +592,7 @@
+ 		if( i==0 )
+ 		{
+ 			err_when( action_mode!=1 );
+-			font_bible.center_put( x, y, x+BROWSE_REC_WIDTH-1, y+BROWSE_REC_HEIGHT-1, "Empty Game Slot" );
++			font_bible.center_put( x, y, x+BROWSE_REC_WIDTH-1, y+BROWSE_REC_HEIGHT-1, _("Empty Game Slot") );
+ 		}
+ 		else
+ 		{
+--- a/src/OINGMENU.cpp
++++ b/src/OINGMENU.cpp
+@@ -161,7 +161,7 @@
+       str += ": ";
+       str += info.random_seed;
+       str += " ";
+-      str += land_mass_msg[config.land_mass-1];
++      str += _(land_mass_msg[config.land_mass-1]);
+       font_bible.center_put( MAP_ID_X1, MAP_ID_Y1, MAP_ID_X2, MAP_ID_Y2, str);
+ 
+       refresh_flag = 0;
+@@ -237,7 +237,7 @@
+       case 5:     // retire
+          if( nation_array.player_recno )     // only when the player's kingdom still exists
+          {
+-            if( box.ask("Do you really want to retire?", "Yes", "No", VGA_X1+160, VGA_Y1 + 320) )
++            if( box.ask(_("Do you really want to retire?"), _("Yes"), _("No"), VGA_X1+160, VGA_Y1 + 320) )
+             {
+                if( remote.is_enable() )
+                {
+@@ -262,7 +262,7 @@
+          #endif
+ 
+          if( !nation_array.player_recno || 
+-            box.ask( "Do you really want to quit to the Main Menu?", "Yes", "No", boxX1, VGA_Y1 + 350 ) )
++            box.ask( _("Do you really want to quit to the Main Menu?"), _("Yes"), _("No"), boxX1, VGA_Y1 + 350 ) )
+          {
+             if( remote.is_enable() && nation_array.player_recno )
+             {
+@@ -278,7 +278,7 @@
+ 
+       case 7:
+          if( !nation_array.player_recno ||
+-             box.ask( "Do you really want to quit Seven Kingdoms?", "Yes", "No", VGA_X1 + 115, VGA_Y1 + 388 ) )
++             box.ask( _("Do you really want to quit Seven Kingdoms?"), _("Yes"), _("No"), VGA_X1 + 115, VGA_Y1 + 388 ) )
+          {
+             if( remote.is_enable() && nation_array.player_recno )
+             {
+--- a/src/ONEWSENG.cpp
++++ b/src/ONEWSENG.cpp
+@@ -1729,9 +1729,9 @@
+ void News::sk_notice()
+ {
+ 	if( short_para1 == SK_NOTICE_MATCH_START )
+-		str = "Keep the app open: leaving it for more than a minute hands your kingdom to the computer.";
++		str = _("Keep the app open: leaving it for more than a minute hands your kingdom to the computer.");
+ 	else
+-		str = "Games out of sync: this match may play differently on each phone.";
++		str = _("Games out of sync: this match may play differently on each phone.");
+ }
+ //------- End of function News::sk_notice -----//
+ #endif

@@ -3,7 +3,7 @@ name: Android test APK
 on:
   workflow_dispatch:
   push:
-    branches: [fix/touch-selection-placement]
+    branches: [fix/touch-selection-placement, feat/italian-localization]
 
 permissions:
   contents: read
@@ -39,6 +39,6 @@ jobs:
           grep -q 8a0fe64f938803a00ef88eb92a2f7d2819b12ec148c9b419213daddd69d3f1e6 certs.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: seven-kingdoms-touch-fix-apk
+          name: seven-kingdoms-italian-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
